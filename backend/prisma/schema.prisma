@@ -1,0 +1,385 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== USER MANAGEMENT ====================
+model User {
+  id            String    @id @default(uuid())
+  email         String    @unique
+  password      String    // Bcrypt hashed
+  name          String
+  phone         String?
+  role          String    @default("staff")  // admin, manager, staff, production, qc
+  
+  isActive      Boolean   @default(true)
+  isDeleted     Boolean   @default(false)
+  
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  deletedAt     DateTime?
+  
+  // Relations
+  createdClients    Client[]  @relation("CreatedBy")
+  createdOrders     Order[]   @relation("OrderCreatedBy")
+  approvedDesigns   Order[]   @relation("DesignApprover")
+  approvedCostings  Order[]   @relation("CostingApprover")
+}
+
+// ==================== CLIENT MANAGEMENT ====================
+model Client {
+  id            String    @id @default(uuid())
+  clientCode    String    @unique
+  
+  // Basic Info
+  name          String
+  companyName   String?
+  email         String?
+  phone         String
+  alternatePhone String?
+  
+  // Address
+  address       String?
+  city          String?
+  state         String?
+  pincode       String?
+  country       String    @default("India")
+  
+  // Business Details
+  gstNumber     String?
+  panNumber     String?
+  
+  // Preferences (JSON)
+  preferences   Json?
+  
+  // Documents
+  logoUrl       String?
+  documents     String[]
+  
+  // Meta
+  notes         String?   @db.Text
+  
+  isActive      Boolean   @default(true)
+  isDeleted     Boolean   @default(false)
+  
+  createdById   String
+  createdBy     User      @relation("CreatedBy", fields: [createdById], references: [id])
+  
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  deletedAt     DateTime?
+  
+  // Relations
+  orders        Order[]
+}
+
+// ==================== MATERIAL CATEGORIES ====================
+model MaterialCategory {
+  id          String     @id @default(uuid())
+  name        String     @unique
+  description String?
+  
+  isActive    Boolean    @default(true)
+  createdAt   DateTime   @default(now())
+  
+  materials   Material[]
+}
+
+// ==================== MATERIALS ====================
+model Material {
+  id              String            @id @default(uuid())
+  materialCode    String            @unique
+  
+  name            String
+  categoryId      String
+  category        MaterialCategory  @relation(fields: [categoryId], references: [id])
+  
+  // Flexible specifications (JSON)
+  specifications  Json?
+  
+  // Inventory
+  unit            String
+  currentStock    Float     @default(0)
+  minStock        Float     @default(0)
+  maxStock        Float?
+  reorderLevel    Float?
+  
+  // Pricing
+  pricePerUnit    Float
+  currency        String    @default("INR")
+  
+  // Supplier
+  supplierName    String?
+  supplierContact String?
+  leadTimeDays    Int?
+  
+  // Images
+  imageUrl        String?
+  
+  isActive        Boolean   @default(true)
+  isDeleted       Boolean   @default(false)
+  
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  deletedAt       DateTime?
+  
+  // Relations
+  bomItems        BOMItem[]
+}
+
+// ==================== ORDERS ====================
+model Order {
+  id                  String    @id @default(uuid())
+  orderNumber         String    @unique
+  
+  // Client
+  clientId            String
+  client              Client    @relation(fields: [clientId], references: [id])
+  
+  // Product Details
+  itemName            String
+  itemCategory        String?
+  quantity            Int
+  
+  // Design
+  designImages        String[]
+  specifications      Json?     @db.Json
+  
+  // Status
+  status              String    @default("draft")
+  
+  // Design Approval
+  designApproved      Boolean   @default(false)
+  designApprovedById  String?
+  designApprovedBy    User?     @relation("DesignApprover", fields: [designApprovedById], references: [id])
+  designApprovedAt    DateTime?
+  designRemarks       String?   @db.Text
+  
+  // Costing Approval
+  costingApproved     Boolean   @default(false)
+  costingApprovedById String?
+  costingApprovedBy   User?     @relation("CostingApprover", fields: [costingApprovedById], references: [id])
+  costingApprovedAt   DateTime?
+  costingRemarks      String?   @db.Text
+  
+  // Costing
+  materialCost        Float?
+  labourCost          Float?
+  overheadCost        Float?
+  miscCost            Float?
+  totalCost           Float?
+  
+  sellingPrice        Float?
+  discount            Float?    @default(0)
+  finalPrice          Float?
+  profitMargin        Float?
+  profitPercentage    Float?
+  
+  // Dates
+  orderDate           DateTime  @default(now())
+  expectedDelivery    DateTime?
+  actualDelivery      DateTime?
+  
+  // Meta
+  priority            String    @default("normal")
+  notes               String?   @db.Text
+  internalNotes       String?   @db.Text
+  
+  isActive            Boolean   @default(true)
+  isDeleted           Boolean   @default(false)
+  
+  createdById         String
+  createdBy           User      @relation("OrderCreatedBy", fields: [createdById], references: [id])
+  
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  deletedAt           DateTime?
+  
+  // Relations
+  bomItems            BOMItem[]
+  jobOrders           JobOrder[]
+  invoices            Invoice[]
+  statusHistory       OrderStatusHistory[]
+}
+
+// ==================== ORDER STATUS HISTORY ====================
+model OrderStatusHistory {
+  id          String    @id @default(uuid())
+  orderId     String
+  order       Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  
+  fromStatus  String?
+  toStatus    String
+  remarks     String?   @db.Text
+  changedBy   String
+  
+  createdAt   DateTime  @default(now())
+}
+
+// ==================== BILL OF MATERIALS ====================
+model BOMItem {
+  id              String    @id @default(uuid())
+  
+  orderId         String
+  order           Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  
+  materialId      String
+  material        Material  @relation(fields: [materialId], references: [id])
+  
+  quantityRequired Float
+  wastagePercent  Float     @default(5)
+  totalQuantity   Float
+  
+  ratePerUnit     Float
+  totalCost       Float
+  
+  notes           String?
+  
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  
+  @@unique([orderId, materialId])
+}
+
+// ==================== JOB ORDERS ====================
+model JobOrder {
+  id                String    @id @default(uuid())
+  jobNumber         String    @unique
+  
+  orderId           String
+  order             Order     @relation(fields: [orderId], references: [id])
+  
+  batchNumber       String
+  quantity          Int
+  
+  assignedTo        String?
+  assignedDate      DateTime?
+  
+  status            String    @default("pending")
+  
+  startDate         DateTime?
+  completionDate    DateTime?
+  
+  // QC
+  qcStatus          String?
+  qcCheckedBy       String?
+  qcCheckedAt       DateTime?
+  qcRemarks         String?   @db.Text
+  
+  failureReason     String?   @db.Text
+  action            String?
+  
+  scrapQuantity     Int?
+  reworkQuantity    Int?
+  approvedQuantity  Int?
+  salvageValue      Float?
+  
+  notes             String?   @db.Text
+  
+  isActive          Boolean   @default(true)
+  isDeleted         Boolean   @default(false)
+  
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  deletedAt         DateTime?
+}
+
+// ==================== DISPATCH ====================
+model Dispatch {
+  id              String    @id @default(uuid())
+  dispatchNumber  String    @unique
+  orderId         String
+  
+  quantity        Int
+  dispatchDate    DateTime  @default(now())
+  
+  vehicleNumber   String?
+  driverName      String?
+  driverPhone     String?
+  transportName   String?
+  
+  trackingNumber  String?
+  expectedDelivery DateTime?
+  
+  notes           String?
+  
+  isActive        Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+}
+
+// ==================== INVOICES ====================
+model Invoice {
+  id              String    @id @default(uuid())
+  invoiceNumber   String    @unique
+  
+  orderId         String
+  order           Order     @relation(fields: [orderId], references: [id])
+  
+  invoiceDate     DateTime  @default(now())
+  dueDate         DateTime?
+  
+  // Amounts
+  subtotal        Float
+  cgst            Float     @default(0)
+  sgst            Float     @default(0)
+  igst            Float     @default(0)
+  discount        Float     @default(0)
+  
+  totalAmount     Float
+  paidAmount      Float     @default(0)
+  pendingAmount   Float
+  
+  paymentStatus   String    @default("pending")
+  
+  notes           String?
+  termsConditions String?   @db.Text
+  
+  isActive        Boolean   @default(true)
+  isDeleted       Boolean   @default(false)
+  
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  deletedAt       DateTime?
+  
+  payments        Payment[]
+}
+
+// ==================== PAYMENTS ====================
+model Payment {
+  id              String    @id @default(uuid())
+  paymentNumber   String    @unique
+  
+  invoiceId       String
+  invoice         Invoice   @relation(fields: [invoiceId], references: [id])
+  
+  amount          Float
+  paymentDate     DateTime  @default(now())
+  paymentMode     String
+  
+  transactionId   String?
+  chequeNumber    String?
+  bankName        String?
+  upiId           String?
+  
+  receivedBy      String?
+  notes           String?
+  
+  isActive        Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+}
+
+// ==================== SYSTEM SETTINGS ====================
+model SystemSettings {
+  id                String    @id @default(uuid())
+  key               String    @unique
+  value             String    @db.Text
+  description       String?
+  
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+}
